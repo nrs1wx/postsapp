@@ -1,69 +1,102 @@
-# Posts App: Server Data Caching and Firebase Authentication
+# Posts App: Installable PWA with Firebase Auth and API Caching
 
-React + Vite + React Router + TanStack Query + Firebase Authentication.
+React + Vite + React Router + TanStack Query + Firebase Authentication, converted into an installable, offline-capable PWA.
 
 ## Features
 
 - Posts list with search and pagination (state stored in the URL: `/posts?search=...&page=2`)
-- Post details page with edit and delete (available to logged-in users)
-- Create post form (available to logged-in users)
-- Firebase Authentication: Email/Password and Google
-- `/login`, `/signup`, protected `/profile` (shows email and UID, has logout)
-- NavBar changes depending on auth state
-- Sessions persist after page refresh
+- Post details with edit and delete (logged-in users), create post form
+- Firebase Authentication: Email/Password and Google, protected `/profile`, persistent sessions
+- Installable PWA with a service worker, update prompt, runtime caching, and an offline page
+- Online/offline indicator, offline banner, and a notice when saved data is shown
+- Responsive UI from 320px width with a mobile menu
 
 ## Setup
 
-1. Create a Firebase project and add a Web app.
-2. In Authentication, enable the Email/Password and Google providers.
-3. Copy `.env.example` to `.env.local` and fill in the values from the Firebase web app config.
-4. Install and run:
+1. Create a Firebase project, add a Web app, and enable Email/Password and Google sign-in.
+2. Copy `.env.example` to `.env.local` and fill in the Firebase values.
+3. Install and run:
 
 ```
 npm install
 npm run dev
 ```
 
-5. For the deployed site, add its domain to Authentication > Settings > Authorized domains in Firebase, and add the same `VITE_` variables in the hosting dashboard.
+4. Add the deployed domain to Firebase Authentication > Settings > Authorized domains and add the same `VITE_` variables in the hosting dashboard.
+
+The service worker is generated only in the production build. To test the PWA locally:
+
+```
+npm run build
+npm run preview
+```
+
+Then open the preview URL (for example `http://localhost:4173`).
+
+## PWA
+
+### Manifest and installation
+
+- `public/manifest.json` contains `name`, `short_name`, `start_url`, `scope`, `display: "standalone"`, `theme_color`, `background_color`, and icons
+- Icons: `public/icons/icon-192.png`, `icon-512.png`, and a maskable 512x512 icon
+- The manifest is linked in `index.html`
+- The navigation bar shows an "Install app" button when the browser allows installation
+
+### Service worker lifecycle (`src/sw.js`, built with Workbox via vite-plugin-pwa)
+
+- `install`: pre-caches the application shell (built JS/CSS with content hashes, `index.html`, `offline.html`, manifest, icons) and warms the static cache
+- `activate`: removes outdated precaches and old runtime caches whose names do not match the current version, then takes control of open pages
+- `fetch`: handled by Workbox routes (precache, runtime caching, navigation fallback)
+- Update flow: when a new version is deployed the browser installs it in the background and the app shows an "A new version is available" toast. The "Update now" button sends `SKIP_WAITING` to the waiting worker and reloads the page. Users never need to clear browser storage. The app also checks for updates every hour.
+- Cache names are versioned (`posts-api-v1`, `static-assets-v1`). Change `CACHE_VERSION` in `src/sw.js` to drop old runtime caches on the next activation.
+
+### Runtime caching
+
+| Resource | Strategy | Cache | Limits |
+| --- | --- | --- | --- |
+| Public API (`/posts` list and details) | Network-first (5 s timeout, falls back to cache) | `posts-api-v1` | 50 entries, 7 days |
+| Images, icons, fonts, logo | Cache-first | `static-assets-v1` | 60 entries, 30 days |
+| App shell, JS, CSS, offline page | Precache | Workbox precache | Versioned by content hash |
+
+- Previously loaded posts and post details remain available offline.
+- Responses served from the cache are marked by the service worker with an `x-sw-cache` header. The app reads it and shows "Showing saved data" notices.
+- Authentication traffic (Firebase and Google domains) uses network-only and is never cached. Only public GET requests to the posts API are stored. Tokens and private user data are not stored in runtime caches.
+- Failed requests are handled by the error states in the UI and by a catch handler in the service worker, so the app does not crash.
+
+### Offline behavior
+
+- Dedicated `/offline` route (React page) and a standalone `public/offline.html`, both available without internet because they are pre-cached
+- If a page needs data that was never cached and there is no connection, the app redirects to `/offline`. If the browser cannot load a document at all, the service worker serves `offline.html`
+- "Retry connection" sends a real network request (`/ping.txt`, network-only) instead of relying on `navigator.onLine`. On success it returns to the page the user wanted
+- The navigation bar shows an Online/Offline indicator and a banner appears while offline
+- When the connection returns, post queries are refreshed automatically
+- Create, edit, and delete are disabled while offline
+
+### Mobile
+
+- Responsive layout from 320px, hamburger menu on narrow screens, touch-friendly controls (44px minimum height, 16px inputs), no horizontal scrolling
+- Portrait and landscape layouts, safe-area insets for notched devices
+
+## Server data caching (TanStack Query)
+
+Query keys: `["posts", "list", { page, search }]` and `["posts", "detail", id]`. `staleTime` is 1 minute and `gcTime` is 5 minutes. Old requests are aborted through `AbortSignal`, so outdated responses cannot overwrite newer results. Cached data is invalidated after create, update, and delete, and again when the connection returns.
+
+The API used is JSONPlaceholder. It accepts create, update, and delete requests but does not store them, so after the refetch the server returns the original data.
+
+## How to verify
+
+1. `npm run build` and `npm run preview`, open the app, and wait for "The app is ready to work offline".
+2. DevTools > Application: check Manifest (no errors), Service Workers (activated), and Cache Storage (`posts-api-v1`, `static-assets-v1`, and the Workbox precache).
+3. Open a few posts, then tick Offline in DevTools > Network and reload. Saved pages and posts open with a "saved data" notice.
+4. Open a post you have not visited while offline to see the `/offline` page, then untick Offline and press "Retry connection".
+5. Lighthouse > Progressive Web App audit should pass the installability checks.
+6. To test the update prompt: change any text, build and deploy again, then reload the old tab and press "Update now".
 
 ## Project structure
 
-- `src/firebase.js` initializes Firebase from `VITE_` environment variables
-- `src/services/authService.js` Firebase auth calls and error messages
-- `src/context/AuthContext.jsx` `AuthProvider` and `useAuth`, tracks the user with `onAuthStateChanged`
-- `src/services/api.js` all HTTP requests
-- `src/hooks/usePosts.js` TanStack Query hooks and query keys
-- `src/components/ProtectedRoute.jsx` redirects unauthenticated users to `/login`
-
-UI components do not call `fetch` or `localStorage` directly.
-
-## Caching strategy
-
-Server data is cached with TanStack Query.
-
-Query keys:
-
-- `["posts", "list", { page, search }]` for each page and search combination
-- `["posts", "detail", id]` for a single post
-
-Expiration and revalidation:
-
-- `staleTime` is 1 minute: cached data is shown instantly and not refetched while it is fresh
-- `gcTime` is 5 minutes: unused cache entries are removed after that
-- After the data becomes stale it is refetched in the background when a component mounts again or the window regains focus
-- `keepPreviousData` keeps the old page visible while the next page loads
-
-Outdated requests:
-
-- Every query has its own key, so a response is always written to the entry of the request that produced it
-- TanStack Query passes an `AbortSignal` to `fetch`, so requests that are no longer needed (for example, after quickly changing the page or search) are cancelled and cannot overwrite newer results
-
-Loading, error, and empty states are handled in the posts list and post details pages. The error state has a "Try again" button.
-
-## When cached data is invalidated
-
-- After creating a post: all `["posts"]` queries are invalidated, so the lists are refetched
-- After updating a post: all `["posts"]` queries are invalidated, so the list and the detail page are refetched
-- After deleting a post: the detail entry of that post is removed and all `["posts"]` queries are invalidated
-
-The API used is JSONPlaceholder. It accepts create, update, and delete requests but does not store them, so after the refetch the server returns the original data.
+- `src/sw.js` service worker
+- `src/hooks/usePwaUpdate.js`, `useInstallPrompt.js`, `useOnlineStatus.js` PWA hooks
+- `src/services/api.js`, `connection.js` HTTP and connectivity checks
+- `src/components/` NavBar, ConnectionStatus, OfflineBanner, CacheNotice, PwaUpdatePrompt, ProtectedRoute, PostForm
+- `src/pages/` Posts, PostDetails, Login, Signup, Profile, Offline, NotFound
+- `public/` manifest, icons, offline page, logo

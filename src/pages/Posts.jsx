@@ -1,12 +1,17 @@
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { usePosts, useCreatePost } from "../hooks/usePosts";
+import { useOnlineStatus } from "../hooks/useOnlineStatus";
 import { PAGE_SIZE } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import PostForm from "../components/PostForm";
+import CacheNotice from "../components/CacheNotice";
+import PostSkeletons from "../components/PostSkeletons";
 
 export default function Posts() {
   const { user } = useAuth();
+  const isOnline = useOnlineStatus();
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   const page = Number(params.get("page")) || 1;
   const search = params.get("search") || "";
@@ -42,12 +47,34 @@ export default function Posts() {
     });
   }
 
+  if (isError && !data && !isOnline) {
+    return (
+      <Navigate
+        to="/offline"
+        replace
+        state={{ from: `${location.pathname}${location.search}` }}
+      />
+    );
+  }
+
   return (
     <div>
-      <div className="row space">
-        <h1>Posts</h1>
-        {user && !showForm && <button onClick={() => setShowForm(true)}>New post</button>}
-      </div>
+      <section className="hero">
+        <div>
+          <h1>Posts</h1>
+          <p>Browse, search and manage posts. Everything you open stays available offline.</p>
+          {data && <span className="chip chip-light">{data.total} posts</span>}
+        </div>
+        {user && !showForm && (
+          <button onClick={() => setShowForm(true)} disabled={!isOnline}>
+            New post
+          </button>
+        )}
+      </section>
+
+      {user && !isOnline && (
+        <p className="hint">Creating posts is unavailable while you are offline.</p>
+      )}
 
       {showForm && (
         <PostForm
@@ -62,16 +89,20 @@ export default function Posts() {
         <p className="success">Post created. The list was refreshed from the server.</p>
       )}
 
-      <form className="row" onSubmit={handleSearch}>
+      <form className="search-form" onSubmit={handleSearch}>
         <input
+          type="search"
           value={searchText}
           onChange={(e) => setSearchText(e.target.value)}
           placeholder="Search posts"
+          aria-label="Search posts"
         />
         <button type="submit">Search</button>
       </form>
 
-      {isLoading && <p>Loading posts...</p>}
+      <CacheNotice fromCache={data?.fromCache} />
+
+      {isLoading && <PostSkeletons />}
 
       {isError && (
         <div className="card">
@@ -80,21 +111,38 @@ export default function Posts() {
         </div>
       )}
 
-      {data && data.items.length === 0 && <p>No posts found.</p>}
+      {data && data.items.length === 0 && (
+        <div className="empty">
+          <div className="empty-icon" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="11" cy="11" r="7" />
+              <line x1="21" y1="21" x2="16.5" y2="16.5" />
+            </svg>
+          </div>
+          <h2>No posts found</h2>
+          <p>Try a different search term or clear the search.</p>
+        </div>
+      )}
 
       {data && data.items.length > 0 && (
         <ul className="list">
           {data.items.map((post) => (
-            <li key={post.id} className="card">
-              <Link to={`/posts/${post.id}`}>{post.title}</Link>
-              <p>{post.body}</p>
+            <li key={post.id}>
+              <Link to={`/posts/${post.id}`} className="post-card">
+                <span className="post-badge">{post.id}</span>
+                <span className="post-content">
+                  <span className="post-title">{post.title}</span>
+                  <span className="post-body">{post.body}</span>
+                  <span className="post-meta">Author #{post.userId}</span>
+                </span>
+              </Link>
             </li>
           ))}
         </ul>
       )}
 
       {data && (
-        <div className="row space">
+        <div className="pagination">
           <button disabled={page <= 1} onClick={() => goToPage(page - 1)}>
             Previous
           </button>

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#1a5fd0" />
+    <title>Offline - Posts App</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px 16px;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        background: #f5f6f8;
+        color: #1c1e21;
+        text-align: center;
+      }
+      main {
+        width: 100%;
+        max-width: 420px;
+        background: #ffffff;
+        border: 1px solid #dcdfe4;
+        border-radius: 14px;
+        padding: 32px 20px;
+      }
+      .icon {
+        width: 72px;
+        height: 72px;
+        margin: 0 auto 16px;
+        border-radius: 50%;
+        background: #fdecea;
+        color: #a12622;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 36px;
+      }
+      h1 { margin: 0 0 8px; font-size: 1.5rem; }
+      p { margin: 0 0 20px; line-height: 1.5; color: #4b4f56; }
+      button {
+        width: 100%;
+        min-height: 48px;
+        border: none;
+        border-radius: 10px;
+        background: #1a5fd0;
+        color: #ffffff;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:disabled { opacity: 0.6; cursor: wait; }
+      #message { margin: 14px 0 0; min-height: 1.5em; color: #a12622; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="icon" aria-hidden="true">!</div>
+      <h1>You are offline</h1>
+      <p>
+        This page could not be loaded without a connection. Pages you opened
+        before and saved posts are still available once you reconnect or open
+        them again.
+      </p>
+      <button id="retry" type="button">Retry connection</button>
+      <p id="message" role="status"></p>
+    </main>
+    <script>
+      var button = document.getElementById("retry");
+      var message = document.getElementById("message");
+      button.addEventListener("click", function () {
+        button.disabled = true;
+        message.textContent = "";
+        fetch("/ping.txt?t=" + Date.now(), { cache: "no-store" })
+          .then(function (response) {
+            if (!response.ok) {
+              throw new Error("offline");
+            }
+            window.location.replace("/posts");
+          })
+          .catch(function () {
+            message.textContent = "Still offline. Check your connection and try again.";
+            button.disabled = false;
+          });
+      });
+    </script>
+  </body>
+</html>

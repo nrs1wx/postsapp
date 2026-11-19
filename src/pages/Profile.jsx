@@ -12,13 +12,16 @@ export default function Profile() {
 
   return (
     <div className="card">
+      <div className="avatar" aria-hidden="true">
+        {(user.email || "?").charAt(0).toUpperCase()}
+      </div>
       <h1>Profile</h1>
-      <p>
-        <strong>Email:</strong> {user.email}
-      </p>
-      <p>
-        <strong>UID:</strong> {user.uid}
-      </p>
+      <dl className="details">
+        <dt>Email</dt>
+        <dd>{user.email}</dd>
+        <dt>UID</dt>
+        <dd>{user.uid}</dd>
+      </dl>
       <button onClick={handleLogout}>Logout</button>
     </div>
   );

@@ -9,7 +9,8 @@ import "./index.css";
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: 1,
+      networkMode: "always",
+      retry: (failureCount) => navigator.onLine && failureCount < 1,
       refetchOnWindowFocus: true,
     },
   },

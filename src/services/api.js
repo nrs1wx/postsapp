@@ -3,14 +3,19 @@ const BASE_URL = "https://jsonplaceholder.typicode.com";
 export const PAGE_SIZE = 10;
 
 async function request(path, options = {}) {
-  const response = await fetch(`${BASE_URL}${path}`, {
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  });
+  const init = { ...options };
+  if (options.body) {
+    init.headers = { "Content-Type": "application/json" };
+  }
+  const response = await fetch(`${BASE_URL}${path}`, init);
   if (!response.ok) {
     throw new Error(`Request failed with status ${response.status}`);
   }
   return response;
+}
+
+function isFromCache(response) {
+  return response.headers.get("x-sw-cache") === "hit";
 }
 
 export async function fetchPosts({ page, search, signal }) {
@@ -21,12 +26,13 @@ export async function fetchPosts({ page, search, signal }) {
   const response = await request(`/posts?${params.toString()}`, { signal });
   const items = await response.json();
   const total = Number(response.headers.get("x-total-count")) || items.length;
-  return { items, total };
+  return { items, total, fromCache: isFromCache(response) };
 }
 
 export async function fetchPost(id, signal) {
   const response = await request(`/posts/${id}`, { signal });
-  return response.json();
+  const post = await response.json();
+  return { post, fromCache: isFromCache(response) };
 }
 
 export async function createPost(data) {
