@@ -1,57 +1,78 @@
-import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
-import { fetchPosts, fetchPost, createPost, updatePost, deletePost } from "../services/api";
-
-export const postKeys = {
-  all: ["posts"],
-  list: (page, search) => ["posts", "list", { page, search }],
-  detail: (id) => ["posts", "detail", String(id)],
-};
-
-const STALE_TIME = 60 * 1000;
-const GC_TIME = 5 * 60 * 1000;
+import { useCallback, useEffect } from "react";
+import { useDispatch, useSelector } from "react-redux";
+import { createPost, deletePost, fetchPostDetails, fetchPosts, updatePost } from "../features/posts/postsThunks";
+import { feedKey, selectFeedEntry, selectPostDetails, selectPostsForFeed } from "../features/posts/postsSelectors";
 
 export function usePosts(page, search) {
-  return useQuery({
-    queryKey: postKeys.list(page, search),
-    queryFn: ({ signal }) => fetchPosts({ page, search, signal }),
-    staleTime: STALE_TIME,
-    gcTime: GC_TIME,
-    placeholderData: keepPreviousData,
-  });
+  const dispatch = useDispatch();
+  const key = feedKey(page, search);
+  const entry = useSelector((state) => selectFeedEntry(state, key));
+  const items = useSelector((state) => selectPostsForFeed(state, key));
+
+  useEffect(() => {
+    if (!entry || entry.status === "idle") dispatch(fetchPosts({ page, search }));
+  }, [dispatch, page, search, entry?.status]);
+
+  const refetch = useCallback(
+    () => dispatch(fetchPosts({ page, search, force: true })),
+    [dispatch, page, search]
+  );
+  const hasData = Boolean(entry && (entry.lastFetched || entry.ids.length));
+
+  return {
+    data: hasData ? { items, total: entry.total, fromCache: entry.fromCache } : undefined,
+    isLoading: !hasData && (!entry || entry.status === "idle" || entry.status === "loading"),
+    isFetching: entry?.status === "loading",
+    isError: entry?.status === "failed",
+    error: entry?.error ? { message: entry.error } : null,
+    refetch,
+  };
 }
 
 export function usePost(id) {
-  return useQuery({
-    queryKey: postKeys.detail(id),
-    queryFn: ({ signal }) => fetchPost(id, signal),
-    staleTime: STALE_TIME,
-    gcTime: GC_TIME,
-  });
+  const dispatch = useDispatch();
+  const key = String(id);
+  const data = useSelector((state) => selectPostDetails(state, key));
+  const status = useSelector((state) => state.posts.detailStatus[key] || "idle");
+  const message = useSelector((state) => state.posts.detailErrors[key]);
+
+  useEffect(() => {
+    if (id) dispatch(fetchPostDetails({ id: key }));
+  }, [dispatch, id, key]);
+
+  const refetch = useCallback(
+    () => dispatch(fetchPostDetails({ id: key, force: true })),
+    [dispatch, key]
+  );
+
+  return {
+    data,
+    isLoading: !data && (status === "idle" || status === "loading"),
+    isError: status === "failed",
+    error: message ? { message } : null,
+    refetch,
+  };
 }
 
-export function useCreatePost() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: createPost,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: postKeys.all }),
-  });
+function usePostMutation(operation, thunk) {
+  const dispatch = useDispatch();
+  const status = useSelector((state) => state.postMutations[operation].status);
+  const message = useSelector((state) => state.postMutations[operation].error);
+  const mutate = useCallback((arg, callbacks = {}) => {
+    dispatch(thunk(arg)).unwrap().then(
+      (value) => callbacks.onSuccess?.(value),
+      (error) => callbacks.onError?.(error)
+    );
+  }, [dispatch, thunk]);
+  return {
+    mutate,
+    isPending: status === "loading",
+    isError: status === "failed",
+    isSuccess: status === "succeeded",
+    error: message ? { message } : null,
+  };
 }
 
-export function useUpdatePost() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: updatePost,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: postKeys.all }),
-  });
-}
-
-export function useDeletePost() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: deletePost,
-    onSuccess: (id) => {
-      queryClient.removeQueries({ queryKey: postKeys.detail(id) });
-      queryClient.invalidateQueries({ queryKey: postKeys.all });
-    },
-  });
-}
+export const useCreatePost = () => usePostMutation("create", createPost);
+export const useUpdatePost = () => usePostMutation("update", updatePost);
+export const useDeletePost = () => usePostMutation("remove", deletePost);

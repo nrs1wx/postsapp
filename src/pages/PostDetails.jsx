@@ -32,7 +32,7 @@ export default function PostDetails() {
     });
   }
 
-  if (isError && !data && !isOnline) {
+  if (isError && !isOnline) {
     return (
       <Navigate
         to="/offline"

@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { postKeys } from "./usePosts";
+import { useDispatch } from "react-redux";
+import { invalidatePostFeeds } from "../features/posts/postFeedsSlice";
 
 function subscribe(callback) {
   window.addEventListener("online", callback);
@@ -24,14 +24,14 @@ export function useOnlineStatus() {
 }
 
 export function useReconnect() {
-  const queryClient = useQueryClient();
+  const dispatch = useDispatch();
   const [justReconnected, setJustReconnected] = useState(false);
 
   useEffect(() => {
     let timer;
     function handleOnline() {
       setJustReconnected(true);
-      queryClient.invalidateQueries({ queryKey: postKeys.all });
+      dispatch(invalidatePostFeeds());
       clearTimeout(timer);
       timer = setTimeout(() => setJustReconnected(false), 3500);
     }
@@ -46,7 +46,7 @@ export function useReconnect() {
       window.removeEventListener("offline", handleOffline);
       clearTimeout(timer);
     };
-  }, [queryClient]);
+  }, [dispatch]);
 
   return justReconnected;
 }

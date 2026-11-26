@@ -1,6 +1,6 @@
 # Posts App: Installable PWA with Firebase Auth and API Caching
 
-React + Vite + React Router + TanStack Query + Firebase Authentication, converted into an installable, offline-capable PWA.
+React + Vite + React Router + Redux Toolkit + Firebase Authentication, converted into an installable, offline-capable PWA.
 
 ## Features
 
@@ -77,11 +77,21 @@ Then open the preview URL (for example `http://localhost:4173`).
 - Responsive layout from 320px, hamburger menu on narrow screens, touch-friendly controls (44px minimum height, 16px inputs), no horizontal scrolling
 - Portrait and landscape layouts, safe-area insets for notched devices
 
-## Server data caching (TanStack Query)
+## Redux Toolkit state management
 
-Query keys: `["posts", "list", { page, search }]` and `["posts", "detail", id]`. `staleTime` is 1 minute and `gcTime` is 5 minutes. Old requests are aborted through `AbortSignal`, so outdated responses cannot overwrite newer results. Cached data is invalidated after create, update, and delete, and again when the connection returns.
+The app uses `configureStore` in `src/app/store.js` and React Redux's `Provider` in `src/main.jsx`. Firebase authentication remains in `AuthContext`, so the app does not duplicate the Firebase user/session in Redux.
 
-The API used is JSONPlaceholder. It accepts create, update, and delete requests but does not store them, so after the refetch the server returns the original data.
+### Feature slices
+
+- **`posts`** (`src/features/posts/postsSlice.js`) stores normalized post entities and detail request states. The detail request ID check prevents an older response from replacing a newer request for the same post.
+- **`postFeeds`** (`src/features/posts/postFeedsSlice.js`) stores list results and request states by page/search key. It deduplicates in-flight requests, treats results as fresh for one minute, retains cached rows while refreshing, and invalidates affected feeds after create/update/delete or when connectivity returns.
+- **`postMutations`** (`src/features/posts/postMutationsSlice.js`) tracks pending, fulfilled, and rejected states for create, update, and delete operations.
+
+The thunks in `src/features/posts/postsThunks.js` implement list fetching, details fetching, and the create/update/delete business operations. `extraReducers` keep the entity, feed, and mutation states in sync. The UI calls those operations through `src/hooks/usePosts.js`, keeping Redux dispatch and selector details out of page components.
+
+`src/features/posts/postsSelectors.js` exports reusable base selectors and memoized selectors made with `createSelector`: `selectPostsForFeed`, `selectFeedCounts`, and `selectPostDetails`. The URL remains the source of truth for `search` and `page`, so existing shared links and browser navigation continue to work without duplicating those values in Redux.
+
+The API used is JSONPlaceholder. It accepts create, update, and delete requests but does not store them, so after the list refetch the server may return the original data. Offline public GET responses continue to be served by the existing service worker cache.
 
 ## How to verify
 
